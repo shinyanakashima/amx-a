@@ -52,9 +52,10 @@ task :mbtiles do
     $stderr.print "#{Time.now}: #{pref} (#{zips.size} zip)\n"
 
     raw = "output/#{pref}.raw.geojson"
-    # mojxml-rs は zip 群を一括・並列変換し newline-delimited GeoJSON を出力する。
+    # 地図XMLを1ファイルずつ mojxml-rs で変換し、元のファイル名を _source に付けてまとめる。
+    # global_id にファイル名を含めるため（#16）。
     # 任意座標系・地区外・別図はデフォルトで除外されるため grep -v 任意座標 は不要。
-    sh "mojxml-rs #{raw} #{zips.join(' ')}"
+    sh "ruby mojxml_rs_by_xml.rb #{raw} #{zips.join(' ')}"
 
     # 1 度の変換結果（raw）から fude / daihyo を生成し、XML の二重パースを避ける。
     # fude は tippecanoe へ流しつつ、NDJSON_OUT に市区町村コード単位の中間 NDJSON を
@@ -64,7 +65,23 @@ cat #{raw} | PREF=#{pref} ruby daihyo_from_mojxml_rs.rb | #{daihyo_tippecanoe(pr
 cat #{raw} | PREF=#{pref} NDJSON_OUT=tmp ruby fude_from_mojxml_rs.rb | #{fude_tippecanoe(pref)}; \
 #{join_layers(pref)};
     EOS
+
+    # PMTiles と FGB の元になる NDJSON で ID が重複していないか確かめ、重複があれば止める。
+    sh "ruby verify_ids.rb tmp/#{pref}"
   end
+end
+
+desc 'check global_id / id uniqueness in tmp/{pref}'
+task :verify_ids do
+  pref_range.each do |pref|
+    sh "ruby verify_ids.rb tmp/#{pref}"
+  end
+end
+
+require 'rake/testtask'
+Rake::TestTask.new(:test) do |t|
+  t.test_files = FileList['test/test_*.rb']
+  t.warning = false
 end
 
 # Get the list of filenames for the target {prefecture_code}.mbtiles
