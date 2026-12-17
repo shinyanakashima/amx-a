@@ -12,6 +12,11 @@ require 'fileutils'
 # - 任意座標系・地区外・別図はデフォルトで出力されない（grep -v 任意座標 が不要）
 # 既存成果物と属性名をそろえるため、出力時に「筆id」を「筆ID」へ正規化する。
 #
+# global_id は {pref}_{地図XMLファイル名}_{筆ID}（例: 01_01638-4601-1_252-2）とする。
+# 筆ID は1つの地図XMLの中でしか一意にならないため、ファイル名を含めないと重複する（#2, #16）。
+# ファイル名は mojxml_rs_by_xml.rb が properties._source に入れて渡す。
+# _source が無い地物に筆ID があれば、重複した ID を作らないよう処理を止める。
+#
 # NDJSON_OUT が設定されている場合は、tippecanoe へ流す stdout に加えて、
 # FGB 生成パイプライン（geo-ditto-fgb）が読む中間 NDJSON を
 # {NDJSON_OUT}/{pref}/{市区町村コード}/{市区町村コード}.ndjson に書き出す。
@@ -48,13 +53,16 @@ begin
       # mojxml-rs は「筆id」、mojxml2geojson は「筆ID」。両対応とし「筆ID」へ寄せる。
       fude_id = props['筆ID'] || props['筆id']
       city = props['市区町村コード']
+      source = props.delete('_source')
       if fude_id
         props.delete('筆id')
         props['筆ID'] = fude_id
 
-        # mojxml-rs は zip 群を一括変換するためファイル名（連番）を属性に持たない。
-        # global_id は pref・市区町村コード・筆ID から決定的に生成し、pref 内で一意にする。
-        uid_str = "#{pref}_#{city}_#{fude_id}"
+        if source.nil? || source.to_s.empty?
+          abort '地図XMLのファイル名（properties._source）がありません。' \
+                'mojxml-rs の出力は mojxml_rs_by_xml.rb を通してから渡してください。'
+        end
+        uid_str = "#{pref}_#{source}_#{fude_id}"
         props['global_id'] = uid_str
         f['id'] = safe_id(uid_str)
       end
